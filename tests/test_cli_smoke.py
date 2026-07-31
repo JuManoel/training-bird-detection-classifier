@@ -1,5 +1,6 @@
 """CLI smoke tests (parser only — no downloads / GPU)."""
 
+from pipelines.cls_metrics.cli import build_parser as build_cls_metrics
 from pipelines.download_data.cli import build_parser as build_download
 from pipelines.extract_bb.cli import build_parser as build_extract
 from pipelines.predict_model.cli import build_parser as build_predict
@@ -38,6 +39,20 @@ def test_train_cls_parser_architectures():
     args = p.parse_args(["--architecture", "all"])
     assert args.architecture == "all"
     assert args.imgsz == 256
+
+
+def test_cls_metrics_parser_defaults():
+    p = build_cls_metrics()
+    args = p.parse_args([])
+    assert args.architecture == "all"
+    assert args.imgsz == 256
+    assert args.batch == 32
+
+
+def test_cls_metrics_parser_single_arch():
+    p = build_cls_metrics()
+    args = p.parse_args(["--architecture", "resnet18"])
+    assert args.architecture == "resnet18"
 
 
 def test_predict_parser_compare():

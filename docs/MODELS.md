@@ -30,6 +30,20 @@ uv run avesia-train-cls --architecture all --epochs 50
 
 Shared protocol: seed 42, input 256, Adam + cosine schedule (torchvision), ImageNet normalization, metrics = accuracy + macro precision/recall/F1. Checkpoints land in `artifacts/runs/train_cls/<arch>/best.pt` with `class_to_idx.json` and confusion matrix.
 
+## Classifier metrics (val JSON)
+
+Re-evaluate trained classifiers on `artifacts/dataset/classify/val` without images:
+
+```bash
+uv run avesia-cls-metrics
+uv run avesia-cls-metrics --architecture resnet18
+```
+
+Writes under `artifacts/runs/cls_metrics/`:
+- `class_counts.json` — samples per class on val (imbalance)
+- `summary.json` — overall metrics for each evaluated model
+- `<arch>/metrics.json` — overall + per-class P/R/F1 + row-normalized confusion matrix
+
 ## Inference (detector → classifier)
 
 ```bash

@@ -114,6 +114,13 @@ class ProjectPaths:
         return self.classifier_run(architecture) / "best.pt"
 
     @property
+    def cls_metrics_run(self) -> Path:
+        return self.runs / "cls_metrics"
+
+    def cls_metrics_arch(self, architecture: str) -> Path:
+        return self.cls_metrics_run / architecture
+
+    @property
     def best_checkpoint(self) -> Path:
         return self.train_run / "best.pt"
 
@@ -153,6 +160,7 @@ class ProjectPaths:
             self.dataset_classify / "val",
             self.train_run / "plots",
             self.train_cls_run,
+            self.cls_metrics_run,
             self.predict_out,
         ):
             path.mkdir(parents=True, exist_ok=True)

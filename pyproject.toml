@@ -24,6 +24,7 @@ avesia-download = "pipelines.download_data.cli:main"
 avesia-extract = "pipelines.extract_bb.cli:main"
 avesia-train = "pipelines.train_model.cli:main"
 avesia-train-cls = "pipelines.train_classifier.cli:main"
+avesia-cls-metrics = "pipelines.cls_metrics.cli:main"
 avesia-predict = "pipelines.predict_model.cli:main"
 
 [project.optional-dependencies]
