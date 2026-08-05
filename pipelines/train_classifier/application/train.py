@@ -1,4 +1,4 @@
-"""Train ResNet18 / VGG16 / YOLO26x-cls on 256×256 bird crops."""
+"""Train ResNet18 / VGG16 / YOLO26x-cls on 224×224 bird crops."""
 
 from __future__ import annotations
 
@@ -14,9 +14,11 @@ from torch.utils.data import DataLoader
 from torchvision import datasets, transforms
 from tqdm import tqdm
 
+from pipelines.shared.cuda_utils import gpus_by_free_memory, is_oom, release_cuda_memory
 from pipelines.shared.logging_utils import setup_logging
 from pipelines.shared.metrics import compute_classification_metrics, save_confusion_heatmap
 from pipelines.shared.paths import get_project_root
+from pipelines.shared.split import early_stop_patience
 from pipelines.train_classifier.domain import (
     SUPPORTED_ARCHITECTURES,
     ClassifierTrainConfig,
@@ -44,7 +46,9 @@ def _resolve_device(device: str) -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def _build_loaders(config: ClassifierTrainConfig) -> tuple[DataLoader, DataLoader, dict[str, int]]:
+def _build_datasets(
+    config: ClassifierTrainConfig,
+) -> tuple[datasets.ImageFolder, datasets.ImageFolder]:
     train_tf = transforms.Compose(
         [
             transforms.Resize((config.imgsz, config.imgsz)),
@@ -70,24 +74,144 @@ def _build_loaders(config: ClassifierTrainConfig) -> tuple[DataLoader, DataLoade
     train_ds = datasets.ImageFolder(str(train_dir), transform=train_tf)
     val_ds = datasets.ImageFolder(str(val_dir), transform=val_tf)
     if train_ds.classes != val_ds.classes:
-        # Align val to train class_to_idx by rebuilding samples if folders match
         if set(train_ds.classes) != set(val_ds.classes):
             raise ValueError("train/val class folders differ")
+    return train_ds, val_ds
+
+
+def _build_loaders(
+    train_ds: datasets.ImageFolder,
+    val_ds: datasets.ImageFolder,
+    batch: int,
+    num_workers: int,
+    pin_memory: bool,
+) -> tuple[DataLoader, DataLoader]:
     train_loader = DataLoader(
         train_ds,
-        batch_size=config.batch,
+        batch_size=batch,
         shuffle=True,
-        num_workers=config.num_workers,
-        pin_memory=torch.cuda.is_available(),
+        num_workers=num_workers,
+        pin_memory=pin_memory,
     )
     val_loader = DataLoader(
         val_ds,
-        batch_size=config.batch,
+        batch_size=batch,
         shuffle=False,
-        num_workers=config.num_workers,
-        pin_memory=torch.cuda.is_available(),
+        num_workers=num_workers,
+        pin_memory=pin_memory,
     )
-    return train_loader, val_loader, train_ds.class_to_idx
+    return train_loader, val_loader
+
+
+def _probe_torchvision_fit(
+    architecture: str,
+    num_classes: int,
+    pretrained: bool,
+    imgsz: int,
+    batch: int,
+    device: torch.device,
+    lr: float,
+    weight_decay: float,
+) -> None:
+    """One AMP forward+backward to verify (device, batch) fits in memory."""
+    model = build_torchvision_classifier(architecture, num_classes, pretrained=pretrained).to(
+        device
+    )
+    criterion = nn.CrossEntropyLoss()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
+    images = torch.randn(batch, 3, imgsz, imgsz, device=device)
+    labels = torch.zeros(batch, dtype=torch.long, device=device)
+    try:
+        model.train()
+        optimizer.zero_grad(set_to_none=True)
+        with torch.amp.autocast("cuda", enabled=device.type == "cuda"):
+            logits = model(images)
+            loss = criterion(logits, labels)
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+    finally:
+        del model, optimizer, scaler, images, labels, criterion
+        release_cuda_memory()
+
+
+def _resolve_torchvision_device_batch(
+    config: ClassifierTrainConfig,
+    num_classes: int,
+) -> tuple[torch.device, int]:
+    """Pick freest GPU (unless fixed) and largest fitting batch via OOM probe."""
+    fixed_device = bool(config.device.strip()) if config.device else False
+    start_batch = max(1, config.batch)
+
+    if fixed_device:
+        device = _resolve_device(config.device)
+        batch = start_batch
+        while True:
+            try:
+                logger.info("Probe fit | device=%s batch=%s", device, batch)
+                _probe_torchvision_fit(
+                    config.architecture,
+                    num_classes,
+                    config.pretrained,
+                    config.imgsz,
+                    batch,
+                    device,
+                    config.lr,
+                    config.weight_decay,
+                )
+                return device, batch
+            except Exception as exc:
+                if not is_oom(exc):
+                    raise
+                logger.warning("OOM on device=%s batch=%s: %s", device, batch, exc)
+                release_cuda_memory()
+                if batch <= 1:
+                    raise
+                batch = max(1, batch // 2)
+
+    gpu_rank = gpus_by_free_memory()
+    if not gpu_rank:
+        device = _resolve_device("")
+        logger.info("No CUDA GPUs; using device=%s batch=%s", device, start_batch)
+        return device, start_batch
+
+    batch = start_batch
+    while True:
+        for gpu_idx in gpu_rank:
+            device = torch.device(f"cuda:{gpu_idx}")
+            try:
+                logger.info("Probe fit | device=%s batch=%s", device, batch)
+                _probe_torchvision_fit(
+                    config.architecture,
+                    num_classes,
+                    config.pretrained,
+                    config.imgsz,
+                    batch,
+                    device,
+                    config.lr,
+                    config.weight_decay,
+                )
+                logger.info("Selected device=%s batch=%s", device, batch)
+                return device, batch
+            except Exception as exc:
+                if not is_oom(exc):
+                    raise
+                logger.warning("OOM on device=%s batch=%s: %s", device, batch, exc)
+                release_cuda_memory()
+        if batch <= 1:
+            raise RuntimeError(
+                f"OOM on all GPUs even with batch=1 for {config.architecture}"
+            )
+        new_batch = max(1, batch // 2)
+        logger.warning(
+            "OOM on all GPUs at batch=%s; halving → %s and retrying from freest GPU",
+            batch,
+            new_batch,
+        )
+        batch = new_batch
 
 
 @torch.no_grad()
@@ -124,25 +248,46 @@ def _evaluate(
 
 def _train_torchvision(config: ClassifierTrainConfig) -> dict:
     _set_seed(config.seed)
-    device = _resolve_device(config.device)
-    train_loader, val_loader, class_to_idx = _build_loaders(config)
+    train_ds, val_ds = _build_datasets(config)
+    class_to_idx = train_ds.class_to_idx
     class_names = [name for name, _ in sorted(class_to_idx.items(), key=lambda kv: kv[1])]
     num_classes = len(class_names)
+
+    device, batch = _resolve_torchvision_device_batch(config, num_classes)
+    train_loader, val_loader = _build_loaders(
+        train_ds,
+        val_ds,
+        batch,
+        config.num_workers,
+        pin_memory=device.type == "cuda",
+    )
+
     model = build_torchvision_classifier(
         config.architecture, num_classes, pretrained=config.pretrained
     ).to(device)
 
     criterion = nn.CrossEntropyLoss()
-    optimizer = torch.optim.Adam(
+    optimizer = torch.optim.AdamW(
         model.parameters(), lr=config.lr, weight_decay=config.weight_decay
     )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=config.epochs)
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
 
+    patience = early_stop_patience(config.epochs, fraction=0.1)
     config.output_dir.mkdir(parents=True, exist_ok=True)
     history: list[dict] = []
     best_f1 = -1.0
+    epochs_without_improve = 0
     best_path = config.output_dir / "best.pt"
+
+    logger.info(
+        "Training %s | device=%s batch=%s epochs=%d patience=%d (val f1_macro)",
+        config.architecture,
+        device,
+        batch,
+        config.epochs,
+        patience,
+    )
 
     for epoch in range(1, config.epochs + 1):
         model.train()
@@ -175,6 +320,7 @@ def _train_torchvision(config: ClassifierTrainConfig) -> dict:
         )
         if val_metrics["f1_macro"] > best_f1:
             best_f1 = val_metrics["f1_macro"]
+            epochs_without_improve = 0
             torch.save(
                 {
                     "model_state": model.state_dict(),
@@ -188,10 +334,12 @@ def _train_torchvision(config: ClassifierTrainConfig) -> dict:
                     "metrics": val_metrics,
                     "config": {
                         "epochs": config.epochs,
-                        "batch": config.batch,
+                        "batch": batch,
+                        "device": str(device),
                         "lr": config.lr,
                         "seed": config.seed,
                         "data_dir": str(config.data_dir),
+                        "patience": patience,
                     },
                 },
                 best_path,
@@ -202,19 +350,43 @@ def _train_torchvision(config: ClassifierTrainConfig) -> dict:
                 config.output_dir / "confusion_matrix.png",
                 title=f"{config.architecture} val confusion",
             )
+        else:
+            epochs_without_improve += 1
+            if epochs_without_improve >= patience:
+                logger.info(
+                    "Early stopping at epoch %d (no val f1_macro improvement for %d epochs)",
+                    epoch,
+                    patience,
+                )
+                break
 
     (config.output_dir / "history.json").write_text(
         json.dumps(history, indent=2) + "\n", encoding="utf-8"
     )
     (config.output_dir / "metrics.json").write_text(
-        json.dumps({"best_f1_macro": best_f1, "history_tail": history[-1] if history else {}}, indent=2)
+        json.dumps(
+            {
+                "best_f1_macro": best_f1,
+                "history_tail": history[-1] if history else {},
+                "batch": batch,
+                "device": str(device),
+                "patience": patience,
+            },
+            indent=2,
+        )
         + "\n",
         encoding="utf-8",
     )
     (config.output_dir / "class_to_idx.json").write_text(
         json.dumps(class_to_idx, indent=2) + "\n", encoding="utf-8"
     )
-    return {"architecture": config.architecture, "best_f1_macro": best_f1, "best_path": str(best_path)}
+    return {
+        "architecture": config.architecture,
+        "best_f1_macro": best_f1,
+        "best_path": str(best_path),
+        "batch": batch,
+        "device": str(device),
+    }
 
 
 def _train_yolo_cls(config: ClassifierTrainConfig) -> dict:
@@ -227,26 +399,106 @@ def _train_yolo_cls(config: ClassifierTrainConfig) -> dict:
 
     _set_seed(config.seed)
     config.output_dir.mkdir(parents=True, exist_ok=True)
-    model = YOLO(config.yolo_model)
-    kwargs: dict = {
+    patience = early_stop_patience(config.epochs, fraction=0.1)
+
+    fixed_device = bool(config.device.strip()) if config.device else False
+    gpu_rank = [] if fixed_device else gpus_by_free_memory()
+    gpu_cursor = 0
+
+    if fixed_device:
+        current_device: str | int = config.device
+        logger.info("Using fixed device=%s (batch-halve only on OOM)", current_device)
+    elif gpu_rank:
+        current_device = gpu_rank[0]
+        logger.info("Auto-selected CUDA:%s (most free VRAM)", current_device)
+    else:
+        current_device = config.device or ""
+        if current_device:
+            logger.info("No CUDA ranking available; device=%s", current_device)
+        else:
+            logger.info("No CUDA GPUs found; Ultralytics will pick default device")
+
+    batch = max(1, config.batch)
+    model = None
+    train_kwargs: dict = {
         "data": str(config.data_dir),
         "epochs": config.epochs,
         "imgsz": config.imgsz,
-        "batch": config.batch,
+        "batch": batch,
         "project": str(config.output_dir.parent),
         "name": config.output_dir.name,
         "exist_ok": True,
         "seed": config.seed,
         "pretrained": config.pretrained,
-        "optimizer": "Adam",
+        "optimizer": "AdamW",
         "lr0": config.lr,
         "weight_decay": config.weight_decay,
         "workers": config.num_workers,
+        "patience": patience,
     }
-    if config.device:
-        kwargs["device"] = config.device
 
-    results = model.train(**kwargs)
+    logger.info(
+        "Training yolo26x-cls | batch_start=%s patience=%d optimizer=AdamW",
+        batch,
+        patience,
+    )
+
+    while True:
+        train_kwargs["batch"] = batch
+        if current_device != "" and current_device is not None:
+            train_kwargs["device"] = current_device
+        else:
+            train_kwargs.pop("device", None)
+
+        logger.info(
+            "Starting YOLO-cls train attempt | device=%s batch=%s",
+            train_kwargs.get("device", "(auto)"),
+            batch,
+        )
+        try:
+            model = YOLO(config.yolo_model)
+            model.train(**train_kwargs)
+            break
+        except Exception as exc:
+            if not is_oom(exc):
+                raise
+            logger.warning(
+                "OOM on device=%s batch=%s: %s",
+                train_kwargs.get("device", "(auto)"),
+                batch,
+                exc,
+            )
+            if model is not None:
+                del model
+                model = None
+            release_cuda_memory()
+
+            can_switch = not fixed_device and gpu_cursor + 1 < len(gpu_rank)
+            if can_switch:
+                gpu_cursor += 1
+                current_device = gpu_rank[gpu_cursor]
+                logger.warning(
+                    "OOM recovery: switching GPU → CUDA:%s (batch=%s)",
+                    current_device,
+                    batch,
+                )
+                continue
+            if batch > 1:
+                new_batch = max(1, batch // 2)
+                logger.warning(
+                    "OOM recovery: no more GPUs (or fixed device); halving batch %s → %s",
+                    batch,
+                    new_batch,
+                )
+                batch = new_batch
+                if not fixed_device and gpu_rank:
+                    gpu_cursor = 0
+                    current_device = gpu_rank[0]
+                    logger.info("Reset to freest GPU CUDA:%s after batch halve", current_device)
+                continue
+            raise
+
+    assert model is not None
 
     # Copy/link best weights to output_dir/best.pt for a stable path
     run_best = config.output_dir / "weights" / "best.pt"
@@ -268,7 +520,12 @@ def _train_yolo_cls(config: ClassifierTrainConfig) -> dict:
     )
 
     # Evaluate with YOLO val if possible
-    metrics_summary = {"architecture": "yolo26x-cls"}
+    metrics_summary: dict = {
+        "architecture": "yolo26x-cls",
+        "batch": batch,
+        "device": str(train_kwargs.get("device", "(auto)")),
+        "patience": patience,
+    }
     try:
         val_res = model.val(data=str(config.data_dir), imgsz=config.imgsz)
         # Ultralytics classification metrics vary by version; best-effort extract
@@ -289,8 +546,6 @@ def _train_yolo_cls(config: ClassifierTrainConfig) -> dict:
     # Optional detailed sklearn metrics via torchvision-style reload is heavy;
     # compute with a simple pass over val folder using YOLO predict batches.
     try:
-        from PIL import Image
-
         y_true: list[int] = []
         y_pred: list[int] = []
         val_root = config.data_dir / "val"
@@ -335,7 +590,6 @@ def _train_yolo_cls(config: ClassifierTrainConfig) -> dict:
         json.dumps({"architecture": "yolo26x-cls", "imgsz": config.imgsz}, indent=2) + "\n",
         encoding="utf-8",
     )
-    _ = results
     return {
         "architecture": "yolo26x-cls",
         "best_f1_macro": metrics_summary.get("f1_macro", 0.0),

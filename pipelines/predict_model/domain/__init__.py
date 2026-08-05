@@ -17,7 +17,7 @@ class PredictConfig:
     compare: bool = False
     conf: float = 0.25
     imgsz: int = 640
-    crop_size: int = 256
+    crop_size: int = 224
     pad_ratio: float = 0.1
     top_k: int = 5
     device: str = ""

@@ -15,7 +15,7 @@ class ClsMetricsConfig:
     data_dir: Path
     output_dir: Path
     architectures: tuple[str, ...]
-    imgsz: int = 256
+    imgsz: int = 224
     batch: int = 32
     device: str = ""
     num_workers: int = 4

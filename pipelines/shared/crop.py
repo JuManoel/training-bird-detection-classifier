@@ -1,4 +1,4 @@
-"""Bird crop helpers: padded square crop + fixed 256×256 resize."""
+"""Bird crop helpers: padded square crop + fixed 224×224 resize."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ class CropResult:
     box_w: float
     box_h: float
     pad_px: float
-    size: int = 256
+    size: int = 224
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -80,7 +80,7 @@ def crop_bird_to_square(
     x2: float,
     y2: float,
     *,
-    size: int = 256,
+    size: int = 224,
     pad_ratio: float = 0.1,
     jpeg_quality: int = 90,
 ) -> CropResult:

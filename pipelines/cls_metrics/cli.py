@@ -34,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Output root (default: artifacts/runs/cls_metrics)",
     )
-    p.add_argument("--imgsz", type=int, default=256)
+    p.add_argument("--imgsz", type=int, default=224)
     p.add_argument("--batch", type=int, default=32)
     p.add_argument("--device", type=str, default="")
     p.add_argument("--workers", type=int, default=4)
