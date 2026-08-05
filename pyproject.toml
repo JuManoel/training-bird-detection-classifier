@@ -1,11 +1,12 @@
 [project]
 name = "avesia-yolo"
 version = "0.1.0"
-description = "Pipelines for multi-class bird detection (YOLO26) with dfine-cpp auto-labeling"
+description = "YOLO bird detection + specialized species classifiers for Colombian avifauna"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "torch>=2.2.0",
+    "torchvision>=0.17.0",
     "ultralytics>=8.3.0",
     "pillow>=10.0.0",
     "pandas>=2.0.0",
@@ -18,14 +19,18 @@ dependencies = [
     "pyyaml>=6.0",
 ]
 
-# TensorRT / dfine are installed manually (see docs/MODELS.md); not declared as
-# package extras because the NVIDIA wheel index is environment-specific.
-
 [project.scripts]
 avesia-download = "pipelines.download_data.cli:main"
 avesia-extract = "pipelines.extract_bb.cli:main"
 avesia-train = "pipelines.train_model.cli:main"
+avesia-train-cls = "pipelines.train_classifier.cli:main"
+avesia-cls-metrics = "pipelines.cls_metrics.cli:main"
 avesia-predict = "pipelines.predict_model.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -36,3 +41,7 @@ packages = ["pipelines"]
 
 [tool.uv]
 package = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

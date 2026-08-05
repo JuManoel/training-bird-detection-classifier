@@ -51,6 +51,65 @@ def compute_classification_metrics(
     )
 
 
+def compute_detailed_classification_report(
+    y_true: list[int],
+    y_pred: list[int],
+    class_names: list[str],
+) -> dict:
+    """JSON-serializable overall + per-class metrics and row-normalized confusion matrix."""
+    n = len(y_true)
+    labels = list(range(len(class_names)))
+    if not y_true:
+        return {
+            "n": 0,
+            "overall": {"accuracy": 0.0, "precision": 0.0, "recall": 0.0, "f1": 0.0},
+            "per_class": [
+                {"class": name, "precision": 0.0, "recall": 0.0, "f1": 0.0, "support": 0}
+                for name in class_names
+            ],
+            "confusion_matrix_normalized": {
+                "labels": list(class_names),
+                "matrix": [[0.0] * len(class_names) for _ in class_names],
+            },
+        }
+
+    prec_pc = precision_score(y_true, y_pred, labels=labels, average=None, zero_division=0)
+    rec_pc = recall_score(y_true, y_pred, labels=labels, average=None, zero_division=0)
+    f1_pc = f1_score(y_true, y_pred, labels=labels, average=None, zero_division=0)
+    support = np.bincount(np.asarray(y_true, dtype=int), minlength=len(class_names))
+
+    cm_norm = confusion_matrix(y_true, y_pred, labels=labels, normalize="true")
+    cm_norm = np.nan_to_num(cm_norm, nan=0.0)
+
+    return {
+        "n": n,
+        "overall": {
+            "accuracy": float(accuracy_score(y_true, y_pred)),
+            "precision": float(
+                precision_score(y_true, y_pred, labels=labels, average="macro", zero_division=0)
+            ),
+            "recall": float(
+                recall_score(y_true, y_pred, labels=labels, average="macro", zero_division=0)
+            ),
+            "f1": float(f1_score(y_true, y_pred, labels=labels, average="macro", zero_division=0)),
+        },
+        "per_class": [
+            {
+                "class": class_names[i],
+                "precision": float(prec_pc[i]),
+                "recall": float(rec_pc[i]),
+                "f1": float(f1_pc[i]),
+                "support": int(support[i]),
+            }
+            for i in range(len(class_names))
+        ],
+        "confusion_matrix_normalized": {
+            "labels": list(class_names),
+            "matrix": cm_norm.tolist(),
+        },
+    }
+
+
 def save_confusion_heatmap(
     metrics: ClassificationMetrics,
     out_path: Path,

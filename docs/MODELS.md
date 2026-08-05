@@ -1,44 +1,54 @@
 # Models
 
-## Training / prediction — YOLO26
+## Stage 1 — Bird detector (YOLO26)
 
 - Hub: [Ultralytics/YOLO26](https://huggingface.co/Ultralytics/YOLO26)
-- Framework: PyTorch via `ultralytics`
-- Task: multi-class object detection (one class per scientific species)
-- Defaults: `yolo26x.pt`, batch **8** (`-1` = auto-batch), workers **2**, AMP **on**, cache **off**, mosaic **1.0** / close_mosaic **5**, optimizer **AdamW**, train/val **80/20** stratified, early stopping patience = **5% of epochs**, checkpoint **`artifacts/runs/train/best.pt`** by lowest validation loss
-- Detection loss: Ultralytics YOLO composite (box + cls + DFL)
-- Extra metrics: accuracy, macro precision/recall/F1 + confusion heatmap under `artifacts/runs/train/plots/` (skip with `--skip-cls-eval`)
-- Memory: training model is freed before classification eval; prefer lower `--batch` / `--workers` or a smaller `--model` (`yolo26m.pt`, `yolo26s.pt`) if CUDA/host RAM OOMs
+- Default weights: COCO-pretrained `yolo26x.pt` (class `bird`)
+- Optional fine-tune on `artifacts/dataset/detect` (single class):
 
 ```bash
-uv run avesia-train --epochs 100 --optimizer AdamW
-# Anti-OOM recipe:
-uv run avesia-train --batch 8 --workers 2 --model yolo26m.pt
-# or: --batch -1
-uv run avesia-predict --source path/to/image.jpg
+uv run avesia-train --epochs 50 --data artifacts/dataset/detect/data.yaml
 ```
 
-## Auto-labeling — dfine-cpp
+## Stage 2 — Species classifiers
 
-- Repo: [PogChamper/dfine-cpp](https://github.com/PogChamper/dfine-cpp)
-- Used **only for inference** (COCO `bird` boxes). Does not train.
-- Requires NVIDIA GPU + TensorRT 10.x.
+Trained on **256×256** bird crops under `artifacts/dataset/classify/{train,val}`.
 
-### Setup
+| Architecture | Backend | CLI |
+|---|---|---|
+| ResNet18 | torchvision | `--architecture resnet18` |
+| VGG16 | torchvision | `--architecture vgg16` |
+| YOLO26x-cls | Ultralytics | `--architecture yolo26x-cls` |
 
 ```bash
-uv sync
-# Install the platform wheel from GitHub Releases, e.g.:
-uv pip install "tensorrt-cu12==10.13.*" --extra-index-url https://pypi.nvidia.com
-uv pip install "dfine @ https://github.com/PogChamper/dfine-cpp/releases/download/v0.3.3/dfine-0.3.3-py3-none-linux_x86_64.whl"
-
-# Download ONNX + build a local engine (one-time):
-curl -LO https://github.com/PogChamper/dfine-cpp/releases/download/v0.3.3/dfine_m_slim.onnx
-curl -LO https://github.com/PogChamper/dfine-cpp/releases/download/v0.3.3/dfine_m_slim.json
-uv run dfine build --model m --onnx dfine_m_slim.onnx --output artifacts/dfine_m_slim.engine
-
-uv run avesia-extract --engine artifacts/dfine_m_slim.engine
-# optional: --imgsz 640 --jpeg-quality 90 --highest-only
+uv run avesia-train-cls --architecture resnet18 --epochs 50 --imgsz 256
+uv run avesia-train-cls --architecture vgg16 --epochs 50
+uv run avesia-train-cls --architecture yolo26x-cls --epochs 50
+# train all and write comparison.json (best by macro F1)
+uv run avesia-train-cls --architecture all --epochs 50
 ```
 
-Species class ids come from the CSV/scientific name. Box geometry comes from all COCO `bird` detections by default (`--highest-only` keeps only the top score). Dataset images are full frames downscaled so `max(side) <= --imgsz` (default 640), matching Full HD camera → model input without requiring zoom.
+Shared protocol: seed 42, input 256, Adam + cosine schedule (torchvision), ImageNet normalization, metrics = accuracy + macro precision/recall/F1. Checkpoints land in `artifacts/runs/train_cls/<arch>/best.pt` with `class_to_idx.json` and confusion matrix.
+
+## Classifier metrics (val JSON)
+
+Re-evaluate trained classifiers on `artifacts/dataset/classify/val` without images:
+
+```bash
+uv run avesia-cls-metrics
+uv run avesia-cls-metrics --architecture resnet18
+```
+
+Writes under `artifacts/runs/cls_metrics/`:
+- `class_counts.json` — samples per class on val (imbalance)
+- `summary.json` — overall metrics for each evaluated model
+- `<arch>/metrics.json` — overall + per-class P/R/F1 + row-normalized confusion matrix
+
+## Inference (detector → classifier)
+
+```bash
+uv run avesia-predict --source path/to/image.jpg --architecture resnet18
+uv run avesia-predict --source path/to/dir --compare
+```
+
+Each detection is cropped with the same padding/resize as training, then classified. JSON fields include `xyxy`, `det_conf`, `species`, `cls_conf`, `classifier`, and `top_k`. `--compare` runs all available classifiers without ensembling.
