@@ -1,6 +1,6 @@
 def main() -> None:
     print(
-        "avesia-yolo: avesia-download | avesia-extract | avesia-train | "
+        "avesia-yolo: avesia-download | avesia-extract | "
         "avesia-train-cls | avesia-cls-metrics | avesia-predict"
     )
     print("See README.md and docs/ for usage.")
