@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=str, default=str(paths.predict_out))
     p.add_argument("--conf", type=float, default=0.25)
     p.add_argument("--imgsz", type=int, default=640)
-    p.add_argument("--crop-size", type=int, default=256)
+    p.add_argument("--crop-size", type=int, default=224)
     p.add_argument("--pad-ratio", type=float, default=0.1)
     p.add_argument("--top-k", type=int, default=5)
     p.add_argument("--device", type=str, default="")

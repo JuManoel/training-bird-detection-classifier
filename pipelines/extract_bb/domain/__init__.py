@@ -28,7 +28,7 @@ class ExtractConfig:
     device: str | None = None
     threshold: float = 0.4
     imgsz: int = 640
-    crop_size: int = 256
+    crop_size: int = 224
     pad_ratio: float = 0.1
     jpeg_quality: int = 90
     train_ratio: float = 0.8

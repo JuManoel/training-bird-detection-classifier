@@ -34,7 +34,7 @@ All of **125 / 500 / 1000** are measured on **unique classification crops after 
 
 Rules:
 
-- Each detected bird box → one 256×256 crop. A photo with 5 birds contributes **5** crops.
+- Each detected bird box → one 224×224 crop. A photo with 5 birds contributes **5** crops.
 - Exact (SHA-256) and perceptual (aHash) duplicates are removed so they do not inflate counts.
 - Crops from the **same source photo** are never perceptual-deduped against each other (distinct birds in one frame).
 - Species below 125 unique crops are **excluded** and listed in `rejected_manifest.csv` / `extract_stats.json`.
@@ -61,7 +61,7 @@ artifacts/
       data.yaml
       rejected/
     classify/                  # ImageFolder crops for classifiers
-      train/{Scientific_Name}/*.jpg   # always 256×256; stem_b{i}.jpg per box
+      train/{Scientific_Name}/*.jpg   # always 224×224; stem_b{i}.jpg per box
       val/{Scientific_Name}/*.jpg
       classes.txt
       crops_manifest.csv
@@ -80,7 +80,7 @@ uv run avesia-download
 # uv run avesia-download --no-fetch-inat --no-fetch-gbif
 
 uv run avesia-extract
-# --crop-size 256 --min-images 125 --target-images 500 --max-per-species 1000
+# --crop-size 224 --min-images 125 --target-images 500 --max-per-species 1000
 ```
 
 `avesia-extract` keeps **every** bird box above the score threshold (multi-bird scenes produce multiple crops). Pseudo-labels come from the image's species folder/manifest — review rejected/multi-bird cases when adding noisy sources.

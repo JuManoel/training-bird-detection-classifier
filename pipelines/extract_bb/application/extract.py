@@ -1,4 +1,4 @@
-"""Build bird-detection + 256×256 classification crop datasets from YOLO boxes."""
+"""Build bird-detection + 224×224 classification crop datasets from YOLO boxes."""
 
 from __future__ import annotations
 

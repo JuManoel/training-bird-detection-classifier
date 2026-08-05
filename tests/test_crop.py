@@ -1,4 +1,4 @@
-"""Crop helper tests — fixed 256×256 output."""
+"""Crop helper tests — fixed 224×224 output."""
 
 from pathlib import Path
 
@@ -14,11 +14,11 @@ def test_square_padded_box_inside_frame():
     assert abs((x2 - x1) - (y2 - y1)) <= 1
 
 
-def test_crop_always_256(tmp_path: Path):
+def test_crop_always_224(tmp_path: Path):
     src = tmp_path / "bird.jpg"
     Image.new("RGB", (640, 480), color=(10, 20, 30)).save(src)
     dest = tmp_path / "crop.jpg"
-    result = crop_bird_to_square(src, dest, 100, 80, 300, 280, size=256)
+    result = crop_bird_to_square(src, dest, 100, 80, 300, 280, size=224)
     assert result.path.exists()
     with Image.open(result.path) as im:
-        assert im.size == (256, 256)
+        assert im.size == (224, 224)

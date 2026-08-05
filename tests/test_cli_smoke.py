@@ -27,7 +27,7 @@ def test_download_parser_disable_apis():
 def test_extract_parser_crop_thresholds():
     p = build_extract()
     args = p.parse_args([])
-    assert args.crop_size == 256
+    assert args.crop_size == 224
     assert args.min_images == 125
     assert args.target_images == 500
     assert args.max_per_species == 1000
@@ -37,14 +37,22 @@ def test_train_cls_parser_architectures():
     p = build_train_cls()
     args = p.parse_args(["--architecture", "all"])
     assert args.architecture == "all"
-    assert args.imgsz == 256
+    assert args.imgsz == 224
+    assert args.batch == 1024
+    assert args.device == ""
+
+
+def test_train_cls_parser_yolo26x():
+    p = build_train_cls()
+    args = p.parse_args(["--architecture", "yolo26x-cls"])
+    assert args.architecture == "yolo26x-cls"
 
 
 def test_cls_metrics_parser_defaults():
     p = build_cls_metrics()
     args = p.parse_args([])
     assert args.architecture == "all"
-    assert args.imgsz == 256
+    assert args.imgsz == 224
     assert args.batch == 32
 
 

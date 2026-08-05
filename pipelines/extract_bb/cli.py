@@ -1,4 +1,4 @@
-"""CLI for YOLO bird detection + 256×256 classification crop dataset."""
+"""CLI for YOLO bird detection + 224×224 classification crop dataset."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description=(
             "Detect birds with YOLO26, build a 1-class detect dataset, "
-            "and write 256×256 classification crops. Thresholds 125/500/1000 "
+            "and write 224×224 classification crops. Thresholds 125/500/1000 "
             "apply to post-detection crops (each detected bird counts)."
         )
     )
@@ -39,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--threshold", type=float, default=0.4)
     p.add_argument("--imgsz", type=int, default=640, help="Max side for detect full-frames")
-    p.add_argument("--crop-size", type=int, default=256, help="Classifier crop size")
+    p.add_argument("--crop-size", type=int, default=224, help="Classifier crop size")
     p.add_argument("--pad-ratio", type=float, default=0.1)
     p.add_argument("--jpeg-quality", type=int, default=90)
     p.add_argument("--train-ratio", type=float, default=0.8)

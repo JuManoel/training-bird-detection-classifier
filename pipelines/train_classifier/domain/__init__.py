@@ -15,8 +15,8 @@ class ClassifierTrainConfig:
     output_dir: Path
     architecture: str = "resnet18"
     epochs: int = 50
-    imgsz: int = 256
-    batch: int = 32
+    imgsz: int = 224
+    batch: int = 1024
     device: str = ""
     lr: float = 1e-3
     weight_decay: float = 1e-4

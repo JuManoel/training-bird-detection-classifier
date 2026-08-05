@@ -19,7 +19,7 @@ from pipelines.train_classifier.domain import (
 def build_parser() -> argparse.ArgumentParser:
     paths = ProjectPaths.from_root()
     p = argparse.ArgumentParser(
-        description="Train bird-species classifiers on 256×256 YOLO crops"
+        description="Train bird-species classifiers on 224×224 YOLO crops"
     )
     p.add_argument(
         "--data",
@@ -36,9 +36,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--out", type=str, default=None, help="Run directory (single model)")
     p.add_argument("--epochs", type=int, default=50)
-    p.add_argument("--imgsz", type=int, default=256)
-    p.add_argument("--batch", type=int, default=32)
-    p.add_argument("--device", type=str, default="")
+    p.add_argument("--imgsz", type=int, default=224)
+    p.add_argument(
+        "--batch",
+        type=int,
+        default=1024,
+        help="Starting batch size; on OOM halves until it fits (default 1024)",
+    )
+    p.add_argument(
+        "--device",
+        type=str,
+        default="",
+        help="Device (e.g. cuda:0). Empty = freest GPU by VRAM, then OOM GPU switch",
+    )
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--weight-decay", type=float, default=1e-4)
     p.add_argument("--seed", type=int, default=42)

@@ -8,7 +8,7 @@
 
 ## Stage 2 — Species classifiers
 
-Trained on **256×256** bird crops under `artifacts/dataset/classify/{train,val}`.
+Trained on **224×224** bird crops under `artifacts/dataset/classify/{train,val}`.
 
 | Architecture | Backend | CLI |
 |---|---|---|
@@ -17,14 +17,14 @@ Trained on **256×256** bird crops under `artifacts/dataset/classify/{train,val}
 | YOLO26x-cls | Ultralytics | `--architecture yolo26x-cls` |
 
 ```bash
-uv run avesia-train-cls --architecture resnet18 --epochs 50 --imgsz 256
+uv run avesia-train-cls --architecture resnet18 --epochs 50 --imgsz 224
 uv run avesia-train-cls --architecture vgg16 --epochs 50
 uv run avesia-train-cls --architecture yolo26x-cls --epochs 50
 # train all and write comparison.json (best by macro F1)
 uv run avesia-train-cls --architecture all --epochs 50
 ```
 
-Shared protocol: seed 42, input 256, Adam + cosine schedule (torchvision), ImageNet normalization, metrics = accuracy + macro precision/recall/F1. Checkpoints land in `artifacts/runs/train_cls/<arch>/best.pt` with `class_to_idx.json` and confusion matrix.
+Shared protocol: seed 42, input 224, AdamW + cosine schedule (torchvision), ImageNet normalization, metrics = accuracy + macro precision/recall/F1. Early stopping after ~10% of epochs with no val improvement (`f1_macro` for torchvision; Ultralytics val fitness for YOLO-cls). Default batch starts at 1024 and halves on OOM; empty `--device` picks the freest GPU by VRAM and tries others before reducing batch. Checkpoints land in `artifacts/runs/train_cls/<arch>/best.pt` with `class_to_idx.json` and confusion matrix.
 
 ## Classifier metrics (val JSON)
 
