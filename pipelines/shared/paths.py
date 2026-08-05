@@ -100,10 +100,6 @@ class ProjectPaths:
         return self.artifacts_root / "runs"
 
     @property
-    def train_run(self) -> Path:
-        return self.runs / "train"
-
-    @property
     def train_cls_run(self) -> Path:
         return self.runs / "train_cls"
 
@@ -119,10 +115,6 @@ class ProjectPaths:
 
     def cls_metrics_arch(self, architecture: str) -> Path:
         return self.cls_metrics_run / architecture
-
-    @property
-    def best_checkpoint(self) -> Path:
-        return self.train_run / "best.pt"
 
     @property
     def predict_out(self) -> Path:
@@ -158,7 +150,6 @@ class ProjectPaths:
             self.dataset_rejected,
             self.dataset_classify / "train",
             self.dataset_classify / "val",
-            self.train_run / "plots",
             self.train_cls_run,
             self.cls_metrics_run,
             self.predict_out,

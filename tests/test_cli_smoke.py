@@ -5,7 +5,6 @@ from pipelines.download_data.cli import build_parser as build_download
 from pipelines.extract_bb.cli import build_parser as build_extract
 from pipelines.predict_model.cli import build_parser as build_predict
 from pipelines.train_classifier.cli import build_parser as build_train_cls
-from pipelines.train_model.cli import build_parser as build_train
 
 
 def test_download_parser_defaults():
@@ -59,9 +58,3 @@ def test_predict_parser_compare():
     p = build_predict()
     args = p.parse_args(["--source", "x.jpg", "--compare"])
     assert args.compare is True
-
-
-def test_train_detect_parser():
-    p = build_train()
-    args = p.parse_args([])
-    assert args.model == "yolo26x.pt"

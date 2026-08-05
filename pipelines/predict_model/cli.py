@@ -20,7 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--detector",
         type=str,
         default="yolo26x.pt",
-        help="YOLO bird detector weights (COCO or fine-tuned single-class)",
+        help="YOLO bird detector weights (default: COCO yolo26x.pt)",
     )
     p.add_argument(
         "--classifier",

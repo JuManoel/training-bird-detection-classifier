@@ -4,11 +4,7 @@
 
 - Hub: [Ultralytics/YOLO26](https://huggingface.co/Ultralytics/YOLO26)
 - Default weights: COCO-pretrained `yolo26x.pt` (class `bird`)
-- Optional fine-tune on `artifacts/dataset/detect` (single class):
-
-```bash
-uv run avesia-train --epochs 50 --data artifacts/dataset/detect/data.yaml
-```
+- Used as-is by `avesia-extract` and `avesia-predict` (no fine-tune step)
 
 ## Stage 2 — Species classifiers
 

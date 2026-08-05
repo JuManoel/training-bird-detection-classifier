@@ -68,8 +68,8 @@ artifacts/
       crop_duplicates.csv
       extract_stats.json
   runs/
-    train/                     # optional detector fine-tune
     train_cls/{resnet18,vgg16,yolo26x_cls}/
+    cls_metrics/
     predict/
 ```
 

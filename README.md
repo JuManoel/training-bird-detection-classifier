@@ -4,10 +4,9 @@ Two-stage bird pipeline for Colombian avifauna:
 
 1. **download** — photos for species in the Colombian catalog (Macaulay / iNaturalist CSVs + **iNat & GBIF APIs on by default**; optional Icesi CSV)
 2. **extract** — YOLO detects every `bird` box → 1-class detection dataset + **256×256** species crops for classification
-3. **train** — optional fine-tune of the single-class bird detector
-4. **train-cls** — train/compare **ResNet18**, **VGG16**, and **YOLO26x-cls** on crops
-5. **cls-metrics** — evaluate trained classifiers on `classify/val` (JSON: overall/per-class metrics, normalized confusion, class counts)
-6. **predict** — detect birds, crop, classify species (optionally compare all three classifiers)
+3. **train-cls** — train/compare **ResNet18**, **VGG16**, and **YOLO26x-cls** on crops
+4. **cls-metrics** — evaluate trained classifiers on `classify/val` (JSON: overall/per-class metrics, normalized confusion, class counts)
+5. **predict** — detect birds, crop, classify species (optionally compare all three classifiers)
 
 ## Quickstart
 
@@ -20,8 +19,6 @@ uv run avesia-download
 # uv run avesia-download --no-fetch-inat --no-fetch-gbif
 
 uv run avesia-extract
-# optional detector fine-tune:
-uv run avesia-train --epochs 50
 
 # Train one classifier or all three
 uv run avesia-train-cls --architecture resnet18 --epochs 50
